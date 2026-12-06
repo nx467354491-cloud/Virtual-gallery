@@ -1,0 +1,1752 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Virtual gallery</title>
+    <!-- 网页标签页与移动端桌面图标（自动读取同目录下的粉色小熊 PNG） -->
+    <link rel="icon" type="image/png" href="./小熊1.png">
+    <link rel="apple-touch-icon" href="./小熊1.png">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Noto+Sans+SC:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b0a0d;
+            font-family: 'Inter', 'Noto Sans SC', sans-serif;
+            color: #f4f4f5;
+            touch-action: none;
+        }
+
+        /* ============================================================================
+         * 首页墙面入口（位于展厅全景的上一层）
+         * ============================================================================ */
+        #home-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 40;
+            overflow: hidden;
+            background-color: #f5f5f3;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.65s ease;
+        }
+        #home-screen.is-hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        /* 首页舞台容器（保持与首页背景一致的宽幅比例并全屏覆盖） */
+        #home-stage {
+            position: relative;
+            flex-shrink: 0;
+            will-change: transform;
+            transition: transform 0.95s cubic-bezier(0.64, 0, 0.22, 1);
+        }
+        #home-bg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            pointer-events: none;
+        }
+
+        /* 墙面微型盒子展品卡片（宽高精准贴合可见盒子主体，避免透明留白误触） */
+        .room-box-card {
+            position: absolute;
+            top: 44.8%;
+            width: 26.8%;
+            aspect-ratio: 2.04 / 1;
+            transform: translate(-50%, -50%);
+            z-index: 2;
+        }
+        #box-room1 {
+            left: 31.8%;
+            cursor: pointer;
+        }
+        #box-room2 {
+            left: 67.9%;
+            cursor: pointer;
+        }
+
+        /* 盒子上方的 Room 1 / Room 2 标题文字 PNG */
+        .room-box-label {
+            position: absolute;
+            bottom: calc(100% + 4px);
+            left: 0;
+            width: 27.5%;
+            height: auto;
+            display: block;
+            pointer-events: none;
+            transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.42s ease;
+        }
+
+        /* 盒子 PNG 本体：带向右下方的自然柔和墙面投影 */
+        .room-box-img {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 113.6%;
+            max-width: none;
+            height: auto;
+            display: block;
+            pointer-events: none;
+            transform: translate(-50%, -50%) scale(1);
+            filter: drop-shadow(16px 22px 14px rgba(18, 16, 20, 0.22))
+                    drop-shadow(4px 6px 5px rgba(18, 16, 20, 0.12));
+            transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                        filter 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+            will-change: transform, filter;
+        }
+
+        /* 鼠标悬停：盒子轻微放大 + 柔和外轮廓发光 + 投影自然抬升 */
+        #box-room1:hover .room-box-img {
+            transform: translate(-50%, -50%) scale(1.045);
+            filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.95))
+                    drop-shadow(0 0 28px rgba(255, 198, 212, 0.72))
+                    drop-shadow(22px 30px 20px rgba(18, 16, 20, 0.22));
+        }
+        #box-room2:hover .room-box-img {
+            transform: translate(-50%, -50%) scale(1.045);
+            filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.95))
+                    drop-shadow(0 0 28px rgba(176, 212, 244, 0.75))
+                    drop-shadow(22px 30px 20px rgba(18, 16, 20, 0.22));
+        }
+        .room-box-card:hover .room-box-label {
+            transform: translateY(-4px);
+        }
+
+        /* 展厅内极简返回首页箭头（不干扰画廊视觉） */
+        #back-home-btn {
+            position: fixed;
+            top: 26px;
+            left: 28px;
+            z-index: 35;
+            width: 42px;
+            height: 42px;
+            border-radius: 9999px;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(18, 17, 22, 0.34);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            color: rgba(255, 255, 255, 0.85);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.4s ease, transform 0.25s ease, background 0.25s ease;
+        }
+        #back-home-btn.is-visible {
+            opacity: 0.72;
+            pointer-events: auto;
+        }
+        #back-home-btn.is-visible:hover {
+            opacity: 1;
+            background: rgba(18, 17, 22, 0.62);
+            transform: translateX(-2px);
+        }
+
+        /* 3D 视口容器：设置真实透视焦距 */
+        #viewport {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            perspective: 1200px;
+            perspective-origin: 50% 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: grab;
+            transition: filter 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        #viewport:active {
+            cursor: grabbing;
+        }
+        /* 进入展品介绍页时，背景空间平滑虚化压暗 */
+        #viewport.is-dimmed {
+            filter: blur(18px) brightness(0.46) saturate(0.85);
+            cursor: default;
+        }
+
+        /* 相机机位与舞台容器（16:9 覆盖全屏，保持所有图层精准比例对齐） */
+        #camera-rig {
+            position: relative;
+            transform-style: preserve-3d;
+            will-change: transform;
+        }
+
+        /* 每个独立 Z 轴深度的全画幅平面（用于数学级透视对齐补偿） */
+        .depth-plane {
+            position: absolute;
+            inset: 0;
+            transform-origin: 50% 50%;
+            transform-style: preserve-3d;
+            pointer-events: none;
+            will-change: transform;
+        }
+
+        /* 三面无缝切分容器（左翼面 / 正中主面 / 右翼面，同一张宽图按像素连续切分，绝不镜像） */
+        .bg-slice-panel {
+            position: absolute;
+            top: 0;
+            height: 100%;
+            overflow: hidden;
+            pointer-events: none;
+            backface-visibility: hidden;
+            will-change: transform;
+        }
+        .bg-slice-img {
+            position: absolute;
+            top: 0;
+            height: 100%;
+            max-width: none;
+            display: block;
+            pointer-events: none;
+        }
+        #bg-panel-center {
+            left: 0;
+            width: 100%;
+        }
+        #wing-left {
+            transform-origin: right center;
+        }
+        #wing-right {
+            transform-origin: left center;
+        }
+        /* 顶部纯白天花板延展，避免抬头露黑边 */
+        .pano-wing-top {
+            position: absolute;
+            top: calc(-32% + 1px);
+            left: -60%;
+            width: 220%;
+            height: 32%;
+            background: linear-gradient(to bottom, #f7f5f5 0%, #ffffff 65%, #ffffff 100%);
+            transform-origin: center bottom;
+            transform: rotateX(-20deg);
+            pointer-events: none;
+        }
+        /* 底部柔和粉色延展，避免低头露黑边 */
+        .pano-wing-bottom {
+            position: absolute;
+            top: calc(100% - 1px);
+            left: -60%;
+            width: 220%;
+            height: 28%;
+            background: linear-gradient(to bottom, #ecd0cf 0%, #e1c0bf 100%);
+            transform-origin: center top;
+            transform: rotateX(22deg);
+            pointer-events: none;
+        }
+
+        /* 独立裁切 PNG 素材元素：保持原图长宽比绝不拉伸变形 */
+        .asset-sprite {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            width: auto;
+            max-width: none;
+            display: block;
+            pointer-events: none;
+            transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), filter 0.38s ease;
+            will-change: transform, filter;
+        }
+
+        /* 可交互展品：启用点击判定、悬停轻微放大 + 贴合 PNG 真实轮廓的柔和外发光 */
+        .asset-sprite.is-exhibit {
+            pointer-events: auto;
+            cursor: pointer;
+        }
+        .asset-sprite.is-exhibit:hover {
+            transform: translate(-50%, -50%) scale(1.045);
+            filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.78))
+                    drop-shadow(0 0 22px rgba(255, 240, 244, 0.45));
+        }
+        /* 打开详情页时禁用背景展品的悬停响应 */
+        #viewport.is-dimmed .asset-sprite.is-exhibit {
+            pointer-events: none;
+        }
+
+        /* 展品介绍全屏浮层（对照设计稿：压暗虚化背景 + 居中正面图 + 底部灰色简介 + 右上角 X） */
+        #exhibit-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle at 50% 45%, rgba(16, 15, 20, 0.25) 0%, rgba(8, 8, 12, 0.68) 100%);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+            padding: 2rem;
+        }
+        #exhibit-modal.is-open {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* 右上角极简关闭 X 按钮 */
+        #modal-close {
+            position: fixed;
+            top: 28px;
+            right: 32px;
+            width: 44px;
+            height: 44px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: rgba(255, 255, 255, 0.78);
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            transition: color 0.2s ease, transform 0.25s ease;
+            z-index: 60;
+        }
+        #modal-close:hover {
+            color: #ffffff;
+            transform: rotate(90deg) scale(1.08);
+        }
+
+        /* 居中展品正面图与文字容器 */
+        #modal-content {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            max-width: min(560px, 86vw);
+            transform: scale(0.92) translateY(16px);
+            transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        #exhibit-modal.is-open #modal-content {
+            transform: scale(1) translateY(0);
+        }
+
+        #modal-img-wrap {
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            cursor: pointer;
+        }
+        #modal-img {
+            max-height: min(58vh, 520px);
+            max-width: min(76vw, 520px);
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            filter: drop-shadow(0 24px 48px rgba(0, 0, 0, 0.55));
+            transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), filter 0.35s ease;
+        }
+        #modal-img:hover {
+            transform: scale(1.02);
+            filter: drop-shadow(0 28px 56px rgba(0, 0, 0, 0.65))
+                    drop-shadow(0 0 18px rgba(255, 255, 255, 0.22));
+        }
+
+        #modal-meta {
+            margin-top: 22px;
+            padding-left: 4px;
+            max-width: 420px;
+            text-align: left;
+        }
+        #modal-title {
+            font-size: 16px;
+            font-weight: 400;
+            letter-spacing: 0.08em;
+            color: rgba(244, 244, 245, 0.92);
+            margin: 0 0 8px 0;
+        }
+        #modal-desc {
+            font-size: 12.5px;
+            line-height: 1.8;
+            font-weight: 300;
+            letter-spacing: 0.03em;
+            color: rgba(212, 212, 216, 0.68);
+            margin: 0;
+        }
+
+        /* 隐藏式文件拖拽提示（仅在拖入本地 PNG 测试时出现） */
+        #drop-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 70;
+            background: rgba(10, 10, 14, 0.72);
+            backdrop-filter: blur(8px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease;
+        }
+
+        /* 全局固定悬浮底部水印（覆盖首页、Room 1 与 Room 2，不拦截点击与拖拽） */
+        #gallery-watermark {
+            position: fixed;
+            left: 24px;
+            right: 24px;
+            bottom: 18px;
+            z-index: 55;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            pointer-events: none;
+            font-family: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            font-size: 12px;
+            font-weight: 500;
+            letter-spacing: 0.02em;
+            color: rgba(17, 17, 17, 0.88);
+            line-height: 1;
+            transition: color 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        /* 打开展品简介页时，水印平滑切换为与简介正文一致的浅灰色 */
+        #gallery-watermark.is-light {
+            color: rgba(212, 212, 216, 0.68);
+        }
+        #gallery-watermark .wm-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 16px;
+        }
+        @media (max-width: 640px) {
+            #gallery-watermark {
+                left: 14px;
+                right: 14px;
+                bottom: 12px;
+                font-size: 11px;
+            }
+            #gallery-watermark .wm-left {
+                gap: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 首页：白墙与双微型盒子入口 -->
+    <div id="home-screen">
+        <div id="home-stage">
+            <img id="home-bg" alt="首页墙面背景" draggable="false">
+
+            <!-- Room 1 盒子（点击 Zoom-in 进入展厅一） -->
+            <div id="box-room1" class="room-box-card" role="button" tabindex="0" aria-label="进入 Room 1">
+                <img id="label-room1" class="room-box-label" alt="Room 1" draggable="false">
+                <img id="img-box-room1" class="room-box-img" alt="Room 1 盒子场景" draggable="false">
+            </div>
+
+            <!-- Room 2 盒子（点击 Zoom-in 进入展厅二） -->
+            <div id="box-room2" class="room-box-card" role="button" tabindex="0" aria-label="进入 Room 2">
+                <img id="label-room2" class="room-box-label" alt="Room 2" draggable="false">
+                <img id="img-box-room2" class="room-box-img" alt="Room 2 盒子场景" draggable="false">
+            </div>
+        </div>
+    </div>
+
+    <!-- 进入展厅后左上角极简返回首页按钮 -->
+    <button id="back-home-btn" type="button" title="返回首页" aria-label="返回首页">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6"/>
+        </svg>
+    </button>
+
+    <!-- 3D 视口与多平面分层舞台 -->
+    <div id="viewport">
+        <div id="camera-rig">
+            <!-- 图层 0：宽幅背景三面无缝切分（左翼面 + 正中 16:9 主面 + 右翼面） -->
+            <div id="plane-bg" class="depth-plane">
+                <div id="bg-panel-center" class="bg-slice-panel">
+                    <img id="img-bg-center" class="bg-slice-img" alt="展厅背景中面">
+                </div>
+                <div id="wing-left" class="bg-slice-panel">
+                    <img id="img-bg-left" class="bg-slice-img" alt="展厅背景左面">
+                </div>
+                <div id="wing-right" class="bg-slice-panel">
+                    <img id="img-bg-right" class="bg-slice-img" alt="展厅背景右面">
+                </div>
+                <div id="wing-top" class="pano-wing-top"></div>
+                <div id="wing-bottom" class="pano-wing-bottom"></div>
+            </div>
+
+            <!-- 图层 1~5：各独立 PNG 素材景深平面（由脚本精准生成并注入） -->
+            <div id="fg-planes-root" style="position:absolute; inset:0; transform-style:preserve-3d; pointer-events:none;"></div>
+        </div>
+    </div>
+
+    <!-- 展品介绍全屏浮层 -->
+    <div id="exhibit-modal" aria-hidden="true">
+        <button id="modal-close" type="button" aria-label="返回展览全景">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+                <path d="M18 6L6 18M6 6l12 12"/>
+            </svg>
+        </button>
+
+        <div id="modal-content">
+            <div id="modal-img-wrap" title="点击返回展厅全景">
+                <img id="modal-img" alt="展品正面图">
+            </div>
+            <div id="modal-meta">
+                <h2 id="modal-title"></h2>
+                <p id="modal-desc"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 全局左下角与右下角固定悬浮水印 -->
+    <div id="gallery-watermark" aria-hidden="true">
+        <div class="wm-left">
+            <span>@same as nx</span>
+            <span>2026</span>
+        </div>
+        <div class="wm-right">Virtual gallery</div>
+    </div>
+
+    <!-- 静默拖拽上传层（仅在拖入 PNG 素材到浏览器预览时显示，平时完全不可见） -->
+    <div id="drop-overlay">
+        <div class="border border-dashed border-white/40 rounded-2xl px-8 py-6 text-center bg-zinc-900/80">
+            <p class="text-sm text-white">松开鼠标载入本地 PNG 素材</p>
+            <p class="text-xs text-zinc-400 mt-1">首页：首页背景、room1盒子、room2盒子、Room 1文字、Room 2文字 (.png)</p>
+            <p class="text-xs text-zinc-400 mt-1">Room 1：room2_4、左边烛台、滑梯、滑梯的鹅、挂画、左边画框、右边相框、鹅、蓝色挂画、中间挂画、右边黑框挂画 (.png)</p>
+            <p class="text-xs text-zinc-400 mt-1">Room 2：room环境_2、热气球、绿熊、左边墙、右边墙、小熊_2、右边墙1、左边墙1、热气球1、绿熊1、小熊1 (.png)</p>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 独立 PNG 多平面 2.5D 虚拟展厅 · 首页 + Room 1 & Room 2 双展厅全景导览版
+         *
+         * 放置方法：
+         *   将本 HTML 文件与以下 PNG 图片放在同一个文件夹内，双击打开即可自动识别：
+         *   - 首页素材：
+         *       首页背景.png、room1盒子.png、room2盒子.png、Room 1文字.png、Room 2文字.png
+         *   - Room 1 素材：
+         *       背景：room2_4.png（或 背景.png / room2.png）
+         *       分层：挂画.png、左边画框.png、右边相框.png、滑梯.png、滑梯的鹅.png、左边烛台.png
+         *       简介正面图：鹅.png、蓝色挂画.png、中间挂画.png、右边黑框挂画.png
+         *   - Room 2 素材：
+         *       背景：room环境_2.png（或 room环境.png）
+         *       分层：绿熊.png、左边墙.png、右边墙.png、小熊_2.png（或 小熊.png）、热气球.png
+         *       简介正面图：绿熊1.png、左边墙1.png、右边墙1.png、小熊1.png、热气球1.png
+         * ============================================================================
+         */
+
+        const PERSPECTIVE = 1200; // 3D 视口透视焦距 (px)，必须与 CSS #viewport 的 perspective 一致
+        const STAGE_ASPECT = 16 / 9;
+
+        // 首页 PNG 素材候选清单（自动兼容大小写与空格差异）
+        const HOME_ASSETS = {
+            bg: { elId: 'home-bg', candidates: ['./首页背景.png', './首页背景.jpg'] },
+            box1: { elId: 'img-box-room1', candidates: ['./room1盒子.png', './Room1盒子.png', './room 1盒子.png'] },
+            box2: { elId: 'img-box-room2', candidates: ['./room2盒子.png', './Room2盒子.png', './room 2盒子.png'] },
+            label1: { elId: 'label-room1', candidates: ['./Room 1文字.png', './room 1文字.png', './Room1文字.png', './room1文字.png'] },
+            label2: { elId: 'label-room2', candidates: ['./Room 2文字.png', './room 2文字.png', './Room2文字.png', './room2文字.png'] }
+        };
+
+        /**
+         * 双展厅完整配置（Room 1 与 Room 2 各自独立的背景底图、上下延展色调与分层清单）
+         */
+        const ROOMS = {
+            room1: {
+                id: 'room1',
+                boxElId: 'box-room1',
+                bgCandidates: ['./room2_4.png', './背景.png', './room2.png', './room2_3.png', './room2_2.png', './bg.png'],
+                defaultBgAspect: 2.38,
+                wingTopBg: 'linear-gradient(to bottom, #f7f5f5 0%, #ffffff 65%, #ffffff 100%)',
+                wingBottomBg: 'linear-gradient(to bottom, #ecd0cf 0%, #e1c0bf 100%)',
+                customBgSrc: null,
+                layers: [
+                    {
+                        id: 'tapestry',
+                        name: '挂画',
+                        filename: '挂画.png',
+                        cx: 57.3,
+                        cy: 41.2,
+                        h: 40.8,
+                        baseZ: 45,
+                        isExhibit: true,
+                        focusCam: { tx: -95, ty: 65, tz: 460, yaw: 0, pitch: 2 },
+                        detail: {
+                            title: '被诅咒的旧屋',
+                            desc: '阴云与蔓延的藤蔓缠绕着这座被诅咒的旧木屋，阁楼破碎的窗格后仿佛仍残留着某种低语。黑色字形漂浮在立面之前，既像封印其中的禁忌符咒，也像通往另一重空间的暗号。',
+                            imageFilename: '中间挂画.png'
+                        },
+                        customSrc: null,
+                        detailSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    },
+                    {
+                        id: 'leftFrame',
+                        name: '左边画框',
+                        filename: '左边画框.png',
+                        cx: 13.4,
+                        cy: 25.0,
+                        h: 26.8,
+                        baseZ: 85,
+                        isExhibit: true,
+                        focusCam: { tx: 360, ty: 210, tz: 440, yaw: -8, pitch: 4 },
+                        detail: {
+                            title: '蓝色巴洛克与像素风暴',
+                            desc: '过度雕饰的蓝色画框勉强困住一片正在聚集的低气压荒原。角落里闯入的红色像素人影不属于任何真实年代，只是在风暴降临前静静旁观。',
+                            imageFilename: '蓝色挂画.png'
+                        },
+                        customSrc: null,
+                        detailSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    },
+                    {
+                        id: 'rightBox',
+                        name: '右边相框',
+                        filename: '右边相框.png',
+                        cx: 92.2,
+                        cy: 47.2,
+                        h: 49.5,
+                        baseZ: 125,
+                        isExhibit: true,
+                        focusCam: { tx: -410, ty: 20, tz: 420, yaw: 8, pitch: 0.5 },
+                        detail: {
+                            title: '黑匣灯箱 · 紫色玩偶',
+                            desc: '顶部冷白灯管照亮了一只沉重的工业黑盒，红眼女人怀抱褪色的紫色长耳兔凝视镜头。她们在冰冷的光影中形成诡异的共生——玩偶替她保存着早已失温的柔软与脆弱，而她则以泛红的凝视，为这具无生命的躯壳维系着呼吸与心跳。',
+                            imageFilename: '右边黑框挂画.png'
+                        },
+                        customSrc: null,
+                        detailSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    },
+                    {
+                        id: 'slide',
+                        name: '滑梯',
+                        filename: '滑梯.png',
+                        cx: 28.8,
+                        cy: 63.8,
+                        h: 71.5,
+                        baseZ: 165,
+                        isExhibit: false,
+                        customSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    },
+                    {
+                        id: 'swan',
+                        name: '白天鹅',
+                        filename: '滑梯的鹅.png',
+                        cx: 28.8,
+                        cy: 63.8,
+                        h: 71.5,
+                        baseZ: 165.5,
+                        transformOrigin: '67% 68%',
+                        clipPath: 'inset(44% 14% 8% 50%)',
+                        isExhibit: true,
+                        focusCam: { tx: 195, ty: -165, tz: 480, yaw: -6, pitch: -4 },
+                        detail: {
+                            title: '红嘴天鹅',
+                            desc: '它们并非真实的候鸟，而是被批量复制的假自然。唯有这一只顺着金属滑道跌入这间无菌的房间，以为逃离了异变的荒原，却只是换了一座更精致的陈列柜。',
+                            imageFilename: '鹅.png'
+                        },
+                        customSrc: null,
+                        detailSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    },
+                    {
+                        id: 'candelabra',
+                        name: '左边烛台',
+                        filename: '左边烛台.png',
+                        cx: 5.6,
+                        cy: 58.2,
+                        h: 47.6,
+                        baseZ: 210,
+                        isExhibit: false,
+                        customSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    }
+                ]
+            },
+
+            room2: {
+                id: 'room2',
+                boxElId: 'box-room2',
+                bgCandidates: ['./room环境_2.png', './room环境.png', './room环境_2.jpg', './room环境.jpg', './room2环境.png', './room2_bg.png'],
+                defaultBgAspect: 2.38,
+                wingTopBg: 'linear-gradient(to bottom, #cfd3da 0%, #dfe2e8 65%, #e5e8ed 100%)',
+                wingBottomBg: 'linear-gradient(to bottom, #dde0e6 0%, #cfd4dc 100%)',
+                customBgSrc: null,
+                layers: [
+                    {
+                        // 画面中央偏右深处的小熊：紧贴右边墙左缘后方探出，Z 深度最远以形成真实前后遮挡
+                        id: 'r2_greenBear',
+                        name: '远方小熊',
+                        filename: '绿熊.png',
+                        cx: 54.2,
+                        cy: 57.8,
+                        h: 3.4,
+                        baseZ: 28,
+                        isExhibit: true,
+                        focusCam: { tx: -50, ty: -90, tz: 540, yaw: 1, pitch: -2 },
+                        detail: {
+                            title: '偷窥小熊',
+                            desc: '它躲在右侧曲面展墙的阴影边缘，只探出半个模糊的蓝绿色轮廓。在过度明亮的纯白长廊深处，似乎总有一道细小而安静的视线正回望着来访者。',
+                            imageFilename: '绿熊1.png'
+                        },
+                        customSrc: null,
+                        detailSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    },
+                    {
+                        id: 'r2_leftWall',
+                        name: '左边墙',
+                        filename: '左边墙.png',
+                        cx: 24.15,
+                        cy: 50.05,
+                        h: 26.5,
+                        baseZ: 58,
+                        isExhibit: true,
+                        focusCam: { tx: 290, ty: 0, tz: 430, yaw: -7, pitch: 0.5 },
+                        detail: {
+                            title: '失速公路 · FREe',
+                            desc: '低垂的暮色与高速掠过的公路被拉成一条失重的狭长切片，荧光绿的「FREe」字块停驻在模糊的地平线上。远处那只挣脱重力、悬浮在电线杆旁的粉色小熊，正奔向一场无拘无束的自我放飞与自由。',
+                            imageFilename: '左边墙1.png'
+                        },
+                        customSrc: null,
+                        detailSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    },
+                    {
+                        id: 'r2_rightWall',
+                        name: '右边墙',
+                        filename: '右边墙.png',
+                        cx: 77.25,
+                        cy: 47.5,
+                        h: 42.6,
+                        baseZ: 64,
+                        isExhibit: true,
+                        focusCam: { tx: -310, ty: 20, tz: 420, yaw: 7, pitch: 0.5 },
+                        detail: {
+                            title: '粉色音符',
+                            desc: '雨后的冷灰天空压过孤树与泊场，横贯天际的电线宛如一道天然的五线谱。半透明的粉色细长字符「do re mi fa」错落跃动在线谱之上，为潮湿寂静的旷野谱写出一首无声的旋律。',
+                            imageFilename: '右边墙1.png'
+                        },
+                        customSrc: null,
+                        detailSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    },
+                    {
+                        // 含地面倒影的新贴图（本体占上半部 51%，倒影占下半部 49%）：还原参考图中头部 58.5% ~ 倒影底 89.5% 的精准位置
+                        id: 'r2_pinkBear',
+                        name: '粉色小熊',
+                        filename: '小熊_2.png',
+                        candidates: ['小熊_2.png', '小熊.png'],
+                        cx: 84.15,
+                        cy: 74.0,
+                        h: 31.0,
+                        baseZ: 158,
+                        transformOrigin: '50% 26%',
+                        isExhibit: true,
+                        focusCam: { tx: -370, ty: -175, tz: 480, yaw: 6, pitch: -4 },
+                        detail: {
+                            title: '粉色小熊',
+                            desc: '它背对着观众静静伫立。鲜艳的洋红色植绒与冰冷的未来主义白厅格格不入，却又像是整座空间唯一的心跳。',
+                            imageFilename: '小熊1.png'
+                        },
+                        customSrc: null,
+                        detailSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    },
+                    {
+                        id: 'r2_balloon',
+                        name: '波点热气球',
+                        filename: '热气球.png',
+                        cx: 27.6,
+                        cy: 23.8,
+                        h: 52.0,
+                        baseZ: 205,
+                        isExhibit: true,
+                        focusCam: { tx: 245, ty: 205, tz: 430, yaw: -5, pitch: 4.5 },
+                        detail: {
+                            title: 'Pumpkin',
+                            desc: '这只黄黑波点的南瓜热气球，是阴郁天幕下专门负责运输废弃蔬果的奇异交通工具。空荡的吊篮悬停在满载果蔬的货槽上方，仿佛随时准备将这些被遗忘的收成载往另一重未知空间。',
+                            imageFilename: '热气球1.png'
+                        },
+                        customSrc: null,
+                        detailSrc: null,
+                        loaded: false,
+                        planeEl: null,
+                        imgEl: null
+                    }
+                ]
+            }
+        };
+
+        // 运行时状态
+        const state = {
+            currentView: 'home', // 'home' | 'transition' | 'room'
+            activeRoomId: 'room1',
+            homeNaturalAspect: 2.0,
+            bgNaturalAspect: 2.38,
+            bgOffsetPct: 0,
+            separation: 1.0,
+            parallax: 1.0,
+            wingAngle: 18,
+            activeExhibit: null, // 当前打开介绍页的展品对象
+            cam: { tx: 0, ty: 0, tz: 0, yaw: 0, pitch: 0 },
+            target: { tx: 0, ty: 0, tz: 0, yaw: 0, pitch: 0 },
+            userYaw: 0,
+            userPitch: 0,
+            mouseX: 0,
+            mouseY: 0,
+            isDragging: false,
+            dragMoved: false,
+            downX: 0,
+            downY: 0,
+            lastPointerX: 0,
+            lastPointerY: 0
+        };
+
+        function getActiveRoom() {
+            return ROOMS[state.activeRoomId] || ROOMS.room1;
+        }
+
+        /**
+         * ============================================================================
+         * 1. 程序化预演底图与独立占位图层（仅当本地 PNG 尚未放置或在线预览时显示）
+         * ============================================================================
+         */
+        function makeFallbackHomeBgDataURL() {
+            const c = document.createElement('canvas');
+            c.width = 1600;
+            c.height = 800;
+            const ctx = c.getContext('2d');
+
+            // 白色微肌理墙面
+            const wallGrad = ctx.createLinearGradient(0, 0, 1600, 620);
+            wallGrad.addColorStop(0, '#ffffff');
+            wallGrad.addColorStop(0.55, '#f6f6f4');
+            wallGrad.addColorStop(1, '#efeee9');
+            ctx.fillStyle = wallGrad;
+            ctx.fillRect(0, 0, 1600, 610);
+
+            // 底部浅草绿护墙板
+            const greenGrad = ctx.createLinearGradient(0, 610, 0, 800);
+            greenGrad.addColorStop(0, '#d7e78b');
+            greenGrad.addColorStop(0.2, '#c5da6a');
+            greenGrad.addColorStop(1, '#dce898');
+            ctx.fillStyle = greenGrad;
+            ctx.fillRect(0, 610, 1600, 190);
+
+            // 护墙板圆点与竖纹装饰
+            ctx.fillStyle = 'rgba(255,255,255,0.45)';
+            ctx.fillRect(0, 610, 1600, 12);
+            ctx.fillStyle = 'rgba(120,140,45,0.28)';
+            for (let x = 22; x < 1600; x += 44) {
+                ctx.beginPath();
+                ctx.arc(x, 650, 7, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.strokeStyle = 'rgba(120,140,45,0.22)';
+            ctx.lineWidth = 2;
+            for (let x = 14; x < 1600; x += 22) {
+                ctx.beginPath();
+                ctx.moveTo(x, 678);
+                ctx.lineTo(x, 760);
+                ctx.stroke();
+            }
+            return c.toDataURL('image/png');
+        }
+
+        function makeFallbackHomeBoxDataURL(roomNum) {
+            const c = document.createElement('canvas');
+            c.width = 640;
+            c.height = 360;
+            const ctx = c.getContext('2d');
+
+            const isRoom1 = roomNum === 1;
+            const frameColor = isRoom1 ? '#f2c8d0' : '#9eb8cf';
+            const innerBg = isRoom1 ? '#f5e7e7' : '#e8ecf2';
+
+            // 外框
+            ctx.fillStyle = frameColor;
+            ctx.fillRect(40, 36, 560, 288);
+
+            // 内部微型展厅底色
+            ctx.fillStyle = innerBg;
+            ctx.fillRect(62, 58, 516, 244);
+
+            // 内部简易地板透视
+            ctx.fillStyle = isRoom1 ? '#eccac9' : '#d5dce6';
+            ctx.beginPath();
+            ctx.moveTo(62, 302);
+            ctx.lineTo(130, 232);
+            ctx.lineTo(510, 232);
+            ctx.lineTo(578, 302);
+            ctx.closePath();
+            ctx.fill();
+
+            // 简易标识元素
+            ctx.fillStyle = isRoom1 ? 'rgba(130,90,100,0.45)' : 'rgba(60,90,125,0.45)';
+            ctx.font = '600 22px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(isRoom1 ? 'ROOM 1 · 滑梯与天鹅' : 'ROOM 2 · 热气球长廊', 320, 175);
+            ctx.font = '400 13px Inter, sans-serif';
+            ctx.fillText('点击进入 2.5D 虚拟空间', 320, 206);
+
+            return c.toDataURL('image/png');
+        }
+
+        function makeFallbackHomeLabelDataURL(text) {
+            const c = document.createElement('canvas');
+            c.width = 360;
+            c.height = 96;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#09090b';
+            ctx.font = '700 66px Inter, sans-serif';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 6, 52);
+            return c.toDataURL('image/png');
+        }
+
+        function makeFallbackBgDataURL(roomId) {
+            const c = document.createElement('canvas');
+            const isRoom1 = roomId === 'room1';
+            c.width = isRoom1 ? 2140 : 1600;
+            c.height = 900;
+            const ctx = c.getContext('2d');
+
+            if (isRoom1) {
+                // 顶部天花板
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, c.width, 150);
+                // 柔和米白展墙
+                const wallGrad = ctx.createLinearGradient(0, 150, 0, 580);
+                wallGrad.addColorStop(0, '#f8f6f5');
+                wallGrad.addColorStop(1, '#ede8e7');
+                ctx.fillStyle = wallGrad;
+                ctx.fillRect(0, 150, c.width, 430);
+                // 踢脚线
+                ctx.fillStyle = '#9e9a9b';
+                ctx.fillRect(0, 576, c.width, 10);
+                // 粉色大理石地面
+                const floorGrad = ctx.createLinearGradient(0, 586, 0, 900);
+                floorGrad.addColorStop(0, '#f3d4d4');
+                floorGrad.addColorStop(1, '#e6bebb');
+                ctx.fillStyle = floorGrad;
+                ctx.fillRect(0, 586, c.width, 314);
+            } else {
+                // Room 2 未来感白色反光画廊
+                const bgGrad = ctx.createLinearGradient(0, 0, 0, 900);
+                bgGrad.addColorStop(0, '#d9dde4');
+                bgGrad.addColorStop(0.5, '#f2f4f8');
+                bgGrad.addColorStop(1, '#cfd4de');
+                ctx.fillStyle = bgGrad;
+                ctx.fillRect(0, 0, c.width, 900);
+
+                // 中央穹顶柔光
+                const glow = ctx.createRadialGradient(800, 240, 40, 800, 240, 420);
+                glow.addColorStop(0, 'rgba(255,255,255,0.98)');
+                glow.addColorStop(1, 'rgba(255,255,255,0)');
+                ctx.fillStyle = glow;
+                ctx.fillRect(0, 0, c.width, 600);
+            }
+            return c.toDataURL('image/png');
+        }
+
+        function makeFallbackSpriteDataURL(layer) {
+            const c = document.createElement('canvas');
+            c.width = 420;
+            c.height = 420;
+            const ctx = c.getContext('2d');
+
+            ctx.fillStyle = layer.isExhibit ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.08)';
+            ctx.strokeStyle = layer.isExhibit ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.22)';
+            ctx.lineWidth = 3;
+
+            const pad = 28;
+            const r = 24;
+            const w = c.width - pad * 2;
+            const h = c.height - pad * 2;
+            ctx.beginPath();
+            ctx.moveTo(pad + r, pad);
+            ctx.lineTo(pad + w - r, pad);
+            ctx.quadraticCurveTo(pad + w, pad, pad + w, pad + r);
+            ctx.lineTo(pad + w, pad + h - r);
+            ctx.quadraticCurveTo(pad + w, pad + h, pad + w - r, pad + h);
+            ctx.lineTo(pad + r, pad + h);
+            ctx.quadraticCurveTo(pad, pad + h, pad, pad + h - r);
+            ctx.lineTo(pad, pad + r);
+            ctx.quadraticCurveTo(pad, pad, pad + r, pad);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgba(24, 24, 27, 0.72)';
+            ctx.font = '600 26px "Noto Sans SC", Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(layer.name, c.width / 2, c.height / 2 - 12);
+
+            ctx.fillStyle = 'rgba(24, 24, 27, 0.45)';
+            ctx.font = '400 15px Inter, sans-serif';
+            ctx.fillText(layer.filename, c.width / 2, c.height / 2 + 24);
+
+            return c.toDataURL('image/png');
+        }
+
+        /**
+         * ============================================================================
+         * 2. 首页墙面适配、本地 PNG 自动加载与双展厅 Zoom-in 穿越转场
+         * ============================================================================
+         */
+        function resizeHomeStage() {
+            const homeStage = document.getElementById('home-stage');
+            if (!homeStage) return;
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const aspect = state.homeNaturalAspect || 2.0;
+
+            let w, h;
+            if (vw / vh > aspect) {
+                w = vw;
+                h = vw / aspect;
+            } else {
+                h = vh;
+                w = vh * aspect;
+            }
+            homeStage.style.width = `${w}px`;
+            homeStage.style.height = `${h}px`;
+        }
+
+        function tryLoadHomeAsset(assetKey, fallbackFn, idx = 0) {
+            const asset = HOME_ASSETS[assetKey];
+            const el = document.getElementById(asset.elId);
+            if (!el) return;
+
+            if (idx >= asset.candidates.length) {
+                el.src = fallbackFn();
+                return;
+            }
+            const url = asset.candidates[idx];
+            const probe = new Image();
+            probe.onload = () => {
+                if (assetKey === 'bg' && probe.naturalWidth && probe.naturalHeight) {
+                    state.homeNaturalAspect = probe.naturalWidth / probe.naturalHeight;
+                    resizeHomeStage();
+                }
+                el.src = url;
+            };
+            probe.onerror = () => {
+                tryLoadHomeAsset(assetKey, fallbackFn, idx + 1);
+            };
+            probe.src = url;
+        }
+
+        function initHomeScreen() {
+            tryLoadHomeAsset('bg', makeFallbackHomeBgDataURL);
+            tryLoadHomeAsset('box1', () => makeFallbackHomeBoxDataURL(1));
+            tryLoadHomeAsset('box2', () => makeFallbackHomeBoxDataURL(2));
+            tryLoadHomeAsset('label1', () => makeFallbackHomeLabelDataURL('Room 1'));
+            tryLoadHomeAsset('label2', () => makeFallbackHomeLabelDataURL('Room 2'));
+            resizeHomeStage();
+        }
+
+        /**
+         * 点击首页盒子：镜头精准 Zoom-in 穿越进入对应的 2.5D 全景展厅（Room 1 / Room 2）
+         */
+        function enterRoom(roomId) {
+            if (state.currentView !== 'home') return;
+            const room = ROOMS[roomId];
+            if (!room) return;
+
+            state.currentView = 'transition';
+            loadRoom(roomId);
+
+            const homeScreen = document.getElementById('home-screen');
+            const homeStage = document.getElementById('home-stage');
+            const boxEl = document.getElementById(room.boxElId);
+            const backBtn = document.getElementById('back-home-btn');
+
+            if (homeStage && boxEl) {
+                const stageRect = homeStage.getBoundingClientRect();
+                const boxRect = boxEl.getBoundingClientRect();
+                const originX = ((boxRect.left + boxRect.width / 2) - stageRect.left) / stageRect.width * 100;
+                const originY = ((boxRect.top + boxRect.height / 2) - stageRect.top) / stageRect.height * 100;
+                homeStage.style.transformOrigin = `${originX.toFixed(2)}% ${originY.toFixed(2)}%`;
+                homeStage.style.transform = 'scale(4.6)';
+            }
+
+            setTimeout(() => {
+                homeScreen.classList.add('is-hidden');
+                backBtn.classList.add('is-visible');
+                state.currentView = 'room';
+            }, 460);
+        }
+
+        /**
+         * 从展厅返回首页墙面
+         */
+        function returnToHome() {
+            if (state.currentView !== 'room') return;
+            closeExhibitModal();
+
+            state.currentView = 'transition';
+            const homeScreen = document.getElementById('home-screen');
+            const homeStage = document.getElementById('home-stage');
+            const backBtn = document.getElementById('back-home-btn');
+
+            backBtn.classList.remove('is-visible');
+            homeScreen.classList.remove('is-hidden');
+
+            requestAnimationFrame(() => {
+                if (homeStage) {
+                    homeStage.style.transform = 'scale(1)';
+                }
+            });
+
+            setTimeout(() => {
+                state.currentView = 'home';
+            }, 720);
+        }
+
+        /**
+         * ============================================================================
+         * 3. 展厅加载、三面无缝背景切分与多平面分层渲染
+         * ============================================================================
+         */
+        function loadRoom(roomId) {
+            const room = ROOMS[roomId] || ROOMS.room1;
+            state.activeRoomId = room.id;
+            state.activeExhibit = null;
+            state.bgNaturalAspect = room.defaultBgAspect;
+            state.userYaw = 0;
+            state.userPitch = 0;
+            state.cam = { tx: 0, ty: 0, tz: 0, yaw: 0, pitch: 0 };
+            state.target = { tx: 0, ty: 0, tz: 0, yaw: 0, pitch: 0 };
+
+            const wingTop = document.getElementById('wing-top');
+            const wingBottom = document.getElementById('wing-bottom');
+            if (wingTop) wingTop.style.background = room.wingTopBg;
+            if (wingBottom) wingBottom.style.background = room.wingBottomBg;
+
+            buildForegroundPlanes(room);
+            tryLoadBackground(room, 0);
+            resizeStage();
+        }
+
+        function applyBgSrc(src, naturalW, naturalH) {
+            const imgCenter = document.getElementById('img-bg-center');
+            const imgLeft = document.getElementById('img-bg-left');
+            const imgRight = document.getElementById('img-bg-right');
+
+            if (naturalW && naturalH) {
+                state.bgNaturalAspect = naturalW / naturalH;
+            }
+            if (imgCenter) imgCenter.src = src;
+            if (imgLeft) imgLeft.src = src;
+            if (imgRight) imgRight.src = src;
+            layoutThreePanelBackground();
+        }
+
+        function layoutThreePanelBackground() {
+            const rig = document.getElementById('camera-rig');
+            const centerPanel = document.getElementById('bg-panel-center');
+            const leftPanel = document.getElementById('wing-left');
+            const rightPanel = document.getElementById('wing-right');
+            const imgCenter = document.getElementById('img-bg-center');
+            const imgLeft = document.getElementById('img-bg-left');
+            const imgRight = document.getElementById('img-bg-right');
+
+            if (!rig || !centerPanel || !leftPanel || !rightPanel) return;
+
+            const stageW = rig.offsetWidth || window.innerWidth;
+            const stageH = rig.offsetHeight || window.innerHeight;
+            const fullW = Math.max(stageW, stageH * (state.bgNaturalAspect || STAGE_ASPECT));
+            const extraW = Math.max(0, fullW - stageW);
+            const offsetPx = (state.bgOffsetPct / 100) * stageW;
+            const leftW = Math.max(0, Math.min(extraW, extraW / 2 + offsetPx));
+            const rightW = Math.max(0, extraW - leftW);
+
+            // 三个面共用同一张原图宽 (fullW)，按像素偏移无缝拼接
+            imgCenter.style.width = `${fullW.toFixed(2)}px`;
+            imgCenter.style.left = `${(-leftW).toFixed(2)}px`;
+            centerPanel.style.width = `${stageW.toFixed(2)}px`;
+
+            if (leftW > 1) {
+                leftPanel.style.display = 'block';
+                leftPanel.style.width = `${(leftW + 1).toFixed(2)}px`;
+                leftPanel.style.left = `${(-leftW).toFixed(2)}px`;
+                leftPanel.style.transform = `rotateY(${state.wingAngle}deg)`;
+                imgLeft.style.width = `${fullW.toFixed(2)}px`;
+                imgLeft.style.left = '0px';
+            } else {
+                leftPanel.style.display = 'none';
+            }
+
+            if (rightW > 1) {
+                rightPanel.style.display = 'block';
+                rightPanel.style.width = `${(rightW + 1).toFixed(2)}px`;
+                rightPanel.style.left = `${(stageW - 1).toFixed(2)}px`;
+                rightPanel.style.transform = `rotateY(${-state.wingAngle}deg)`;
+                imgRight.style.width = `${fullW.toFixed(2)}px`;
+                imgRight.style.left = `${(-(leftW + stageW - 1)).toFixed(2)}px`;
+            } else {
+                rightPanel.style.display = 'none';
+            }
+        }
+
+        function tryLoadBackground(room, candidateIdx = 0) {
+            if (room.customBgSrc) {
+                const probe = new Image();
+                probe.onload = () => {
+                    if (state.activeRoomId === room.id) {
+                        applyBgSrc(room.customBgSrc, probe.naturalWidth, probe.naturalHeight);
+                    }
+                };
+                probe.src = room.customBgSrc;
+                return;
+            }
+
+            if (candidateIdx >= room.bgCandidates.length) {
+                const fallbackUrl = makeFallbackBgDataURL(room.id);
+                if (state.activeRoomId === room.id) {
+                    applyBgSrc(fallbackUrl, room.defaultBgAspect * 900, 900);
+                }
+                return;
+            }
+
+            const url = room.bgCandidates[candidateIdx];
+            const probe = new Image();
+            probe.onload = () => {
+                if (state.activeRoomId === room.id) {
+                    applyBgSrc(url, probe.naturalWidth, probe.naturalHeight);
+                }
+            };
+            probe.onerror = () => {
+                tryLoadBackground(room, candidateIdx + 1);
+            };
+            probe.src = url;
+        }
+
+        /**
+         * 对单个景深平面做数学级透视缩放补偿：
+         * 使图层在 Z 轴前移的同时，在正视角下与背景保持 1:1 精准重合，移动视角时产生真实立体视差。
+         */
+        function applyLayerTransform(layer) {
+            if (!layer.planeEl) return;
+            const z = layer.baseZ * state.separation;
+            const scale = (PERSPECTIVE - z) / PERSPECTIVE;
+            layer.planeEl.style.transform = `translateZ(${z.toFixed(2)}px) scale(${scale.toFixed(5)})`;
+        }
+
+        function buildForegroundPlanes(room) {
+            const root = document.getElementById('fg-planes-root');
+            if (!root) return;
+            root.innerHTML = '';
+
+            room.layers.forEach((layer) => {
+                const plane = document.createElement('div');
+                plane.className = 'depth-plane';
+                plane.dataset.layerId = layer.id;
+
+                const img = document.createElement('img');
+                img.className = 'asset-sprite' + (layer.isExhibit ? ' is-exhibit' : '');
+                img.alt = layer.name;
+                img.draggable = false;
+                img.style.left = `${layer.cx}%`;
+                img.style.top = `${layer.cy}%`;
+                img.style.height = `${layer.h}%`;
+
+                if (layer.transformOrigin) {
+                    img.style.transformOrigin = layer.transformOrigin;
+                }
+                if (layer.clipPath) {
+                    img.style.clipPath = layer.clipPath;
+                }
+
+                if (layer.isExhibit) {
+                    img.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        if (state.dragMoved || state.activeExhibit) return;
+                        openExhibitModal(layer);
+                    });
+                }
+                // 加载对应 PNG 图层（优先使用拖拽载入的 customSrc，其次按 candidates 依次读取同目录 PNG，最后降级为预演占位图）
+                if (layer.customSrc) {
+                    img.src = layer.customSrc;
+                    layer.loaded = true;
+                } else {
+                    const candidates = (layer.candidates && layer.candidates.length) ? layer.candidates : [layer.filename];
+                    const tryLoadLayerImg = (idx) => {
+                        if (idx >= candidates.length) {
+                            img.src = makeFallbackSpriteDataURL(layer);
+                            layer.loaded = false;
+                            return;
+                        }
+                        const url = `./${candidates[idx]}`;
+                        const probe = new Image();
+                        probe.onload = () => {
+                            img.src = url;
+                            layer.loaded = true;
+                        };
+                        probe.onerror = () => {
+                            tryLoadLayerImg(idx + 1);
+                        };
+                        probe.src = url;
+                    };
+                    tryLoadLayerImg(0);
+                }
+
+                plane.appendChild(img);
+                root.appendChild(plane);
+                layer.planeEl = plane;
+                layer.imgEl = img;
+                applyLayerTransform(layer);
+            });
+        }
+
+        function resizeStage() {
+            const rig = document.getElementById('camera-rig');
+            if (!rig) return;
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+
+            let w, h;
+            if (vw / vh > STAGE_ASPECT) {
+                w = vw;
+                h = vw / STAGE_ASPECT;
+            } else {
+                h = vh;
+                w = vh * STAGE_ASPECT;
+            }
+            rig.style.width = `${w}px`;
+            rig.style.height = `${h}px`;
+
+            layoutThreePanelBackground();
+            const room = getActiveRoom();
+            room.layers.forEach(applyLayerTransform);
+        }
+
+        /**
+         * ============================================================================
+         * 4. 展品点击 Zoom-in 推镜与居中虚化介绍页
+         * ============================================================================
+         */
+        function openExhibitModal(layer) {
+            if (!layer || !layer.detail) return;
+            state.activeExhibit = layer;
+
+            const cam = layer.focusCam || { tx: 0, ty: 0, tz: 420, yaw: 0, pitch: 0 };
+            state.target.tx = cam.tx;
+            state.target.ty = cam.ty;
+            state.target.tz = cam.tz;
+            state.target.yaw = cam.yaw || 0;
+            state.target.pitch = cam.pitch || 0;
+
+            const viewport = document.getElementById('viewport');
+            const modal = document.getElementById('exhibit-modal');
+            const modalImg = document.getElementById('modal-img');
+            const modalTitle = document.getElementById('modal-title');
+            const modalDesc = document.getElementById('modal-desc');
+
+            modalTitle.textContent = layer.detail.title || layer.name;
+            modalDesc.textContent = layer.detail.desc || '';
+
+            // 优先使用已拖拽载入的正面图，其次读取同目录正面图 PNG（若不存在则尝试 .jpg，最终回退到展品图层本身）
+            const fallbackImgSrc = (layer.imgEl && layer.imgEl.src) ? layer.imgEl.src : makeFallbackSpriteDataURL(layer);
+            if (layer.detailSrc) {
+                modalImg.src = layer.detailSrc;
+            } else if (layer.detail.imageFilename) {
+                const baseName = layer.detail.imageFilename;
+                const detailCandidates = [baseName];
+                if (baseName.toLowerCase().endsWith('.png')) {
+                    detailCandidates.push(baseName.slice(0, -4) + '.jpg');
+                }
+                const tryLoadDetail = (idx) => {
+                    if (idx >= detailCandidates.length) {
+                        modalImg.src = fallbackImgSrc;
+                        return;
+                    }
+                    const detailUrl = `./${detailCandidates[idx]}`;
+                    const probe = new Image();
+                    probe.onload = () => {
+                        modalImg.src = detailUrl;
+                    };
+                    probe.onerror = () => {
+                        tryLoadDetail(idx + 1);
+                    };
+                    probe.src = detailUrl;
+                };
+                tryLoadDetail(0);
+            } else {
+                modalImg.src = fallbackImgSrc;
+            }
+
+            viewport.classList.add('is-dimmed');
+            modal.classList.add('is-open');
+            modal.setAttribute('aria-hidden', 'false');
+            const watermark = document.getElementById('gallery-watermark');
+            if (watermark) watermark.classList.add('is-light');
+        }
+
+        function closeExhibitModal() {
+            if (!state.activeExhibit) return;
+            state.activeExhibit = null;
+
+            state.target.tx = 0;
+            state.target.ty = 0;
+            state.target.tz = 0;
+            state.target.yaw = 0;
+            state.target.pitch = 0;
+
+            const viewport = document.getElementById('viewport');
+            const modal = document.getElementById('exhibit-modal');
+            viewport.classList.remove('is-dimmed');
+            modal.classList.remove('is-open');
+            modal.setAttribute('aria-hidden', 'true');
+            const watermark = document.getElementById('gallery-watermark');
+            if (watermark) watermark.classList.remove('is-light');
+        }
+
+        /**
+         * ============================================================================
+         * 5. 本地拖拽批量载入 PNG（用于在线预览测试）
+         * ============================================================================
+         */
+        function normalizeName(filename) {
+            return (filename || '').toLowerCase().replace(/\s+/g, '');
+        }
+
+        function handleDroppedFiles(fileList) {
+            if (!fileList || !fileList.length) return;
+            const files = Array.from(fileList);
+
+            files.forEach((file) => {
+                if (!file.type.startsWith('image/')) return;
+                const url = URL.createObjectURL(file);
+                const lower = normalizeName(file.name);
+                const base = lower.replace(/\.(png|jpg|jpeg|webp)$/i, '');
+
+                // 1) 匹配首页素材
+                if (base === '首页背景') {
+                    const img = new Image();
+                    img.onload = () => {
+                        state.homeNaturalAspect = img.naturalWidth / img.naturalHeight;
+                        const el = document.getElementById('home-bg');
+                        if (el) el.src = url;
+                        resizeHomeStage();
+                    };
+                    img.src = url;
+                    return;
+                }
+                if (base === 'room1盒子') {
+                    const el = document.getElementById('img-box-room1');
+                    if (el) el.src = url;
+                    return;
+                }
+                if (base === 'room2盒子') {
+                    const el = document.getElementById('img-box-room2');
+                    if (el) el.src = url;
+                    return;
+                }
+                if (base === 'room1文字') {
+                    const el = document.getElementById('label-room1');
+                    if (el) el.src = url;
+                    return;
+                }
+                if (base === 'room2文字') {
+                    const el = document.getElementById('label-room2');
+                    if (el) el.src = url;
+                    return;
+                }
+
+                // 2) 匹配双展厅背景与前景/简介图
+                Object.values(ROOMS).forEach((room) => {
+                    const bgMatched = room.bgCandidates.some((c) => {
+                        const cb = normalizeName(c.replace('./', '')).replace(/\.(png|jpg|jpeg|webp)$/i, '');
+                        return cb === base;
+                    });
+                    if (bgMatched) {
+                        room.customBgSrc = url;
+                        if (state.activeRoomId === room.id) {
+                            tryLoadBackground(room, 0);
+                        }
+                    }
+
+                    room.layers.forEach((layer) => {
+                        const layerCandidates = (layer.candidates && layer.candidates.length)
+                            ? layer.candidates
+                            : [layer.filename];
+                        const layerMatched = layerCandidates.some((c) => {
+                            const cb = normalizeName(c).replace(/\.(png|jpg|jpeg|webp)$/i, '');
+                            return cb === base;
+                        });
+                        if (layerMatched) {
+                            layer.customSrc = url;
+                            layer.loaded = true;
+                            if (layer.imgEl) layer.imgEl.src = url;
+                        }
+
+                        if (layer.detail && layer.detail.imageFilename) {
+                            const detailBase = normalizeName(layer.detail.imageFilename).replace(/\.(png|jpg|jpeg|webp)$/i, '');
+                            if (detailBase === base) {
+                                layer.detailSrc = url;
+                                if (state.activeExhibit && state.activeExhibit.id === layer.id) {
+                                    const modalImg = document.getElementById('modal-img');
+                                    if (modalImg) modalImg.src = url;
+                                }
+                            }
+                        }
+                    });
+                });
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 6. 交互事件绑定（首页点击、展厅拖拽环顾、展品弹窗与全局缩放）
+         * ============================================================================
+         */
+        function bindEvents() {
+            const box1 = document.getElementById('box-room1');
+            const box2 = document.getElementById('box-room2');
+            const backBtn = document.getElementById('back-home-btn');
+            const viewport = document.getElementById('viewport');
+            const modal = document.getElementById('exhibit-modal');
+            const modalClose = document.getElementById('modal-close');
+            const modalImgWrap = document.getElementById('modal-img-wrap');
+            const dropOverlay = document.getElementById('drop-overlay');
+
+            // 首页双盒子点击与键盘回车进入
+            if (box1) {
+                box1.addEventListener('click', () => enterRoom('room1'));
+                box1.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        enterRoom('room1');
+                    }
+                });
+            }
+            if (box2) {
+                box2.addEventListener('click', () => enterRoom('room2'));
+                box2.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        enterRoom('room2');
+                    }
+                });
+            }
+
+            if (backBtn) {
+                backBtn.addEventListener('click', returnToHome);
+            }
+
+            // 展品介绍页关闭方式：点 X、点展品正面图、点空白暗幕或按 Esc
+            if (modalClose) modalClose.addEventListener('click', closeExhibitModal);
+            if (modalImgWrap) modalImgWrap.addEventListener('click', closeExhibitModal);
+            if (modal) {
+                modal.addEventListener('click', (e) => {
+                    if (e.target === modal) closeExhibitModal();
+                });
+            }
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && state.activeExhibit) {
+                    closeExhibitModal();
+                }
+            });
+
+            // 鼠标移动视差
+            window.addEventListener('mousemove', (e) => {
+                state.mouseX = (e.clientX / window.innerWidth) * 2 - 1;
+                state.mouseY = (e.clientY / window.innerHeight) * 2 - 1;
+
+                if (state.isDragging && state.currentView === 'room' && !state.activeExhibit) {
+                    const dx = e.clientX - state.lastPointerX;
+                    const dy = e.clientY - state.lastPointerY;
+                    if (Math.hypot(e.clientX - state.downX, e.clientY - state.downY) > 5) {
+                        state.dragMoved = true;
+                    }
+                    state.userYaw = Math.max(-18, Math.min(18, state.userYaw + dx * 0.065));
+                    state.userPitch = Math.max(-7, Math.min(7, state.userPitch - dy * 0.04));
+                    state.lastPointerX = e.clientX;
+                    state.lastPointerY = e.clientY;
+                }
+            });
+
+            // 展厅拖拽环顾（鼠标）
+            if (viewport) {
+                viewport.addEventListener('mousedown', (e) => {
+                    if (state.currentView !== 'room' || state.activeExhibit) return;
+                    state.isDragging = true;
+                    state.dragMoved = false;
+                    state.downX = e.clientX;
+                    state.downY = e.clientY;
+                    state.lastPointerX = e.clientX;
+                    state.lastPointerY = e.clientY;
+                });
+
+                viewport.addEventListener('dblclick', () => {
+                    if (state.currentView !== 'room' || state.activeExhibit) return;
+                    state.userYaw = 0;
+                    state.userPitch = 0;
+                });
+
+                // 展厅拖拽环顾（触屏）
+                viewport.addEventListener('touchstart', (e) => {
+                    if (state.currentView !== 'room' || state.activeExhibit || e.touches.length !== 1) return;
+                    const t = e.touches[0];
+                    state.isDragging = true;
+                    state.dragMoved = false;
+                    state.downX = t.clientX;
+                    state.downY = t.clientY;
+                    state.lastPointerX = t.clientX;
+                    state.lastPointerY = t.clientY;
+                }, { passive: true });
+
+                viewport.addEventListener('touchmove', (e) => {
+                    if (!state.isDragging || state.currentView !== 'room' || state.activeExhibit || e.touches.length !== 1) return;
+                    const t = e.touches[0];
+                    const dx = t.clientX - state.lastPointerX;
+                    const dy = t.clientY - state.lastPointerY;
+                    if (Math.hypot(t.clientX - state.downX, t.clientY - state.downY) > 5) {
+                        state.dragMoved = true;
+                    }
+                    state.userYaw = Math.max(-18, Math.min(18, state.userYaw + dx * 0.08));
+                    state.userPitch = Math.max(-7, Math.min(7, state.userPitch - dy * 0.05));
+                    state.lastPointerX = t.clientX;
+                    state.lastPointerY = t.clientY;
+                }, { passive: true });
+
+                viewport.addEventListener('touchend', () => {
+                    state.isDragging = false;
+                    setTimeout(() => { state.dragMoved = false; }, 50);
+                });
+            }
+
+            window.addEventListener('mouseup', () => {
+                if (state.isDragging) {
+                    state.isDragging = false;
+                    setTimeout(() => { state.dragMoved = false; }, 50);
+                }
+            });
+
+            // 窗口尺寸变化自适应
+            window.addEventListener('resize', () => {
+                resizeHomeStage();
+                resizeStage();
+            });
+
+            // 静默拖拽上传 PNG 支持
+            let dragCounter = 0;
+            window.addEventListener('dragenter', (e) => {
+                e.preventDefault();
+                dragCounter++;
+                if (dropOverlay) {
+                    dropOverlay.style.opacity = '1';
+                    dropOverlay.style.pointerEvents = 'auto';
+                }
+            });
+            window.addEventListener('dragover', (e) => {
+                e.preventDefault();
+            });
+            window.addEventListener('dragleave', (e) => {
+                e.preventDefault();
+                dragCounter = Math.max(0, dragCounter - 1);
+                if (dragCounter === 0 && dropOverlay) {
+                    dropOverlay.style.opacity = '0';
+                    dropOverlay.style.pointerEvents = 'none';
+                }
+            });
+            window.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dragCounter = 0;
+                if (dropOverlay) {
+                    dropOverlay.style.opacity = '0';
+                    dropOverlay.style.pointerEvents = 'none';
+                }
+                if (e.dataTransfer && e.dataTransfer.files) {
+                    handleDroppedFiles(e.dataTransfer.files);
+                }
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 7. 平滑镜头动画主循环
+         * ============================================================================
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const rig = document.getElementById('camera-rig');
+            if (!rig || state.currentView === 'home') return;
+
+            let desiredTx, desiredTy, desiredTz, desiredYaw, desiredPitch;
+            const lerpFactor = state.activeExhibit ? 0.085 : 0.09;
+
+            if (state.activeExhibit) {
+                desiredTx = state.target.tx - state.mouseX * 12;
+                desiredTy = state.target.ty - state.mouseY * 8;
+                desiredTz = state.target.tz;
+                desiredYaw = state.target.yaw + state.mouseX * 1.2;
+                desiredPitch = state.target.pitch - state.mouseY * 0.8;
+            } else {
+                const panYaw = state.userYaw - state.mouseX * 3.8 * state.parallax;
+                const panPitch = state.userPitch + state.mouseY * 2.2 * state.parallax;
+                desiredYaw = panYaw;
+                desiredPitch = panPitch;
+                // 旋转时配合轻微水平位移，充分利用三面无缝扩充画幅
+                desiredTx = panYaw * 11.5;
+                desiredTy = -panPitch * 7.5;
+                desiredTz = 0;
+            }
+
+            state.cam.tx += (desiredTx - state.cam.tx) * lerpFactor;
+            state.cam.ty += (desiredTy - state.cam.ty) * lerpFactor;
+            state.cam.tz += (desiredTz - state.cam.tz) * lerpFactor;
+            state.cam.yaw += (desiredYaw - state.cam.yaw) * lerpFactor;
+            state.cam.pitch += (desiredPitch - state.cam.pitch) * lerpFactor;
+
+            rig.style.transform = `translate3d(${state.cam.tx.toFixed(2)}px, ${state.cam.ty.toFixed(2)}px, ${state.cam.tz.toFixed(2)}px) rotateX(${state.cam.pitch.toFixed(3)}deg) rotateY(${state.cam.yaw.toFixed(3)}deg)`;
+        }
+
+        window.onload = function () {
+            initHomeScreen();
+            loadRoom('room1');
+            bindEvents();
+            animate();
+        };
+    </script>
+</body>
+</html>
